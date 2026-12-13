@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>房市泡沫模擬 Housing Bubble｜基本面派 vs 追漲投機者代理人模型</title>
+<style>
+:root{--bg:#171208;--panel:#221a10;--panel2:#2d2317;--ink:#f7efe2;--mut:#c2b096;--acc:#ffb454;--acc2:#8fd05f;--bad:#ff6b7a;--blue:#6db3ff;--line:#453723}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 6px;max-width:1180px;margin:0 auto}
+h1{font-size:clamp(22px,4.5vw,34px);margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 6px;font-size:15px}
+main{max-width:1180px;margin:0 auto;padding:10px 16px 24px;display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:920px){main{grid-template-columns:minmax(0,1fr) 330px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card h2{font-size:17px;margin:0 0 8px}
+canvas{display:block;width:100%;height:auto;border-radius:10px;background:#1b1409}
+#chart{aspect-ratio:16/8}
+#chart2{aspect-ratio:16/6;margin-top:10px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin-top:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 14px;font-size:14px;cursor:pointer}
+button:hover{border-color:var(--acc)}button.primary{background:var(--acc);color:#241703;border-color:var(--acc);font-weight:700}
+label.ctl{display:block;font-size:13px;color:var(--mut);margin:12px 0 2px}
+label.ctl b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:12px 0;cursor:pointer}
+.chk input{margin-top:3px;accent-color:var(--acc2);width:17px;height:17px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.banner{border-radius:10px;padding:11px 13px;font-size:14px;margin-top:10px;border:1px solid var(--line);background:var(--panel2)}
+.warn{border:1px solid var(--acc);background:#2a2113;color:#ffe2b3;border-radius:10px;padding:10px 13px;font-size:14px;margin:10px 0}
+small,footer{color:var(--mut)}footer{max-width:1180px;margin:0 auto;padding:0 16px 28px;font-size:13px}
+ul{margin:6px 0;padding-left:20px}li{margin:3px 0}
+</style>
+</head>
+<body>
+<header>
+<h1>🏠 房市泡沫模擬 Housing Bubble</h1>
+<p class="sub">代理人模型：基本面派（看租金／所得錨定的價值）vs 追漲投機者（外推近期漲幅、還用房貸槓桿放大）。泡沫不是外生假設，而是兩群人互動與策略切換的湧現結果。</p>
+<div class="warn">⚠️ <b>非投資建議</b>：本頁是簡化的教學模型，所有價格與路徑皆為<b>模擬／示意資料</b>，不代表任何真實房市、地區或時期，也不能用來預測房價或做購屋／投資決策。</div>
+</header>
+<main>
+<section>
+<div class="card">
+<h2>房價 vs 基本面價值</h2>
+<canvas id="chart" width="880" height="440"></canvas>
+<div class="legend">
+<span style="color:#ffb454">— 房價 P</span>
+<span style="color:#8fd05f">— 基本面價值 F（租金／所得錨定）</span>
+<span>兩線差距＝泡沫成分（P/F − 1）</span>
+</div>
+<canvas id="chart2" width="880" height="330"></canvas>
+<div class="legend">
+<span style="color:#ff6b7a">— 投機者占比（左軸）</span>
+<span style="color:#6db3ff">— 投機者房貸債務／房價（左軸，示意單位）</span>
+<span style="color:#ffb454">— 價格／基本面比 P/F（右軸）</span>
+</div>
+<div class="row">
+<button id="btnRun" class="primary">🎲 新的一次模擬</button>
+<button id="btnTighten">🏦 中途信用緊縮（升息＋降成數）</button>
+<button id="btnMC">📊 Monte Carlo 跑 100 次</button>
+</div>
+<div id="outcome" class="banner">按「新的一次模擬」看一條價格路徑，或跑 Monte Carlo 看泡沫出現的頻率。</div>
+<div class="stats">
+<div class="stat"><div class="k">最高 P/F（泡沫峰值）</div><div class="v" id="stPeak">—</div></div>
+<div class="stat"><div class="k">峰值後最大跌幅</div><div class="v" id="stDD">—</div></div>
+<div class="stat"><div class="k">期末 P/F</div><div class="v" id="stEnd">—</div></div>
+<div class="stat"><div class="k">投機者占比峰值</div><div class="v" id="stShare">—</div></div>
+<div class="stat"><div class="k">強制賣壓期數</div><div class="v" id="stForced">—</div></div>
+</div>
+</div>
+
+<div class="card" style="margin-top:14px">
+<h2>模型說明（簡化之處，誠實標示）</h2>
+<ul>
+<li><b>兩類代理人</b>：基本面派需求 ∝ log(F/P)（貴了就賣、便宜就買，錨定價格）；外推型投機者預期未來漲幅 ＝ 近期趨勢的外推，需求 ∝ 預期漲幅 − 房貸利率成本 − 負擔能力約束（P/F 越高、房價相對所得越貴，追漲需求越被壓抑）。</li>
+<li><b>策略切換（Brock–Hommes 式）</b>：哪一派最近賺錢，人就往哪派靠（logit 離散選擇）。上漲期投機者看似「證明自己是對的」，占比膨脹，進一步推高價格——正回饋迴路。</li>
+<li><b>槓桿與信用約束</b>：投機者以貸款成數 LTV 買房，需求被槓桿放大；房價下跌時權益被侵蝕，跌破維持門檻就觸發<b>強制出售</b>（斷頭賣壓），把下跌放大成崩盤。LTV 越高，泡沫越大、崩盤越深。</li>
+<li><b>價格形成</b>：做市商式調整 P<sub>t+1</sub>=P<sub>t</sub>·exp(λ·超額需求＋雜訊），單期漲跌有上限。基本面 F 以租金／所得成長率緩慢成長並帶小幅衝擊。</li>
+<li>未建模：供給面（建商、土地、營建時滯）、人口與遷移、稅制、租金市場細節、銀行體系回饋、異質所得與首購族、預期形成的學習過程等。參數為示意校準，未對任何真實市場估計。</li>
+</ul>
+</div>
+</section>
+
+<aside>
+<div class="card">
+<h2>參數</h2>
+<label class="ctl">投機者初始占比 <b id="vShare"></b></label>
+<input type="range" id="inShare" min="0" max="90" step="5" value="50">
+<label class="ctl">追漲強度（外推權重） <b id="vMomentum"></b></label>
+<input type="range" id="inMomentum" min="0" max="200" step="10" value="100">
+<label class="ctl">貸款成數上限 LTV <b id="vLTV"></b></label>
+<input type="range" id="inLTV" min="0" max="95" step="5" value="80">
+<label class="ctl">房貸利率（每期） <b id="vRate"></b></label>
+<input type="range" id="inRate" min="0" max="300" step="10" value="60">
+<label class="ctl">基本面成長（每期） <b id="vGrowth"></b></label>
+<input type="range" id="inGrowth" min="0" max="150" step="10" value="40">
+<label class="ctl">模擬期數 <b id="vPeriods"></b></label>
+<input type="range" id="inPeriods" min="60" max="480" step="20" value="240">
+<label class="chk"><input type="checkbox" id="inSwitching" checked><span><b>策略切換</b>：賺錢的派別吸引更多人加入</span></label>
+<small>實驗建議：先把 LTV 拉到 0（無槓桿）跑 Monte Carlo，再拉到 90% 比較泡沫機率與跌幅；或把投機者占比設 0，看價格如何緊貼基本面。</small>
+</div>
+<div class="card" style="margin-top:14px">
+<h2>Monte Carlo 結果</h2>
+<div id="mcOut" style="font-size:14px">尚未執行。單一路徑只是運氣，分布才看得出參數的效果。</div>
+</div>
+</aside>
+</main>
+<footer>
+<p><b>免責聲明</b>：本網站為非營利教育用途，內容為簡化代理人模型之模擬／示意結果，<b>非投資建議</b>，亦不構成購屋、貸款或任何財務決策之依據。真實房市資訊請查閱官方統計與專業顧問。模型靈感來自 Brock &amp; Hommes (1998) 異質代理人模型與外推預期文獻。</p>
+</footer>
+<script>
+(function(){
+'use strict';
+function mulberry32(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+var DEFAULTS={periods:240,share0:0.50,momentum:1.0,ltv:0.80,rate:0.006,
+  growth:0.004,switching:true,noise:0.010,fundNoise:0.004,
+  kf:1.25,ke:15.5,lambda:0.045,beta:6,afford:1.1,trendWindow:10,
+  tightenAt:-1,tightenLTV:0.5,tightenRate:0.014};
+function norm(p){var o={},k;for(k in DEFAULTS)o[k]=DEFAULTS[k];if(p)for(k in p)o[k]=p[k];return o;}
+function clip(x,lo,hi){return Math.max(lo,Math.min(hi,x));}
+function leverageMultiplier(ltv){ /* demand amplification from mortgage leverage */
+  if(ltv<=0)return 1;
+  return 1+Math.min(2.5,0.6*ltv/(1-ltv));
+}
+function simulate(p,seed){
+  p=norm(p);
+  var rng=mulberry32(seed===undefined?99:seed);
+  function gauss(){var u1=Math.max(rng(),1e-12),u2=rng();
+    return Math.sqrt(-2*Math.log(u1))*Math.cos(6.283185307*u2);}
+  var P=96,F=100,share=p.share0;
+  var returns=[],series=[];
+  /* leveraged speculator aggregate: holdings value H, mortgage debt D */
+  var H=share*60,D=H*p.ltv;
+  var Uf=0,Ue=0,forcedPeriods=0;
+  var prevFundDemand=0,prevExtrapDemand=0;
+  for(var t=0;t<=p.periods;t++){
+    series.push({t:t,P:P,F:F,ratio:P/F,share:share,debt:D/P,forced:false});
+    if(t===p.periods)break;
+    var ltv=p.ltv,rate=p.rate;
+    if(p.tightenAt>=0&&t>=p.tightenAt){ltv=Math.min(ltv,p.tightenLTV);rate=Math.max(rate,p.tightenRate);}
+    /* trend: mean return over recent window */
+    var w=Math.min(p.trendWindow,returns.length),trend=0,i;
+    for(i=0;i<w;i++)trend+=returns[returns.length-1-i];
+    if(w>0)trend/=w;
+    var logRatio=Math.log(P/F);
+    var fundDemand=clip(-p.kf*logRatio,-2,2);
+    var expectedGain=p.momentum*trend;
+    /* extrapolators chase trend net of mortgage cost, but affordability
+       (price vs income/rent anchor) chokes demand as P/F rises */
+    var extrapDemand=clip(p.ke*(expectedGain-rate*0.4)-p.afford*logRatio,-1,1)
+      *leverageMultiplier(ltv);
+    extrapDemand=clip(extrapDemand,-1.6,1.6);
+    /* forced selling: equity cushion below maintenance margin */
+    var equity=H-D,forced=0;
+    if(H>1&&equity<0.08*H){
+      forced=clip((0.08*H-equity)/Math.max(H,1),0,1 )*0.4;
+      forcedPeriods++;series[t].forced=true;
+    }
+    var excess=(1-share)*fundDemand+share*extrapDemand-forced;
+    var r=clip(p.lambda*excess+p.noise*gauss(),-0.08,0.08);
+    /* profits & strategy switching (Brock-Hommes logit) */
+    /* long-only housing: leveraged holders gain/lose amplified r;
+       fundamentalists hold less, so they lag booms but dodge crashes */
+    var levProfit=ltv>0?Math.min(3,1+0.8*ltv/(1-ltv)):1;
+    var profitF=0.4*r;
+    var profitE=levProfit*r;
+    Uf=0.93*Uf+profitF;Ue=0.93*Ue+profitE;
+    if(p.switching){
+      var bias=Math.log(Math.max(p.share0,0.01)/(1-Math.max(p.share0,0.01)));
+      share=1/(1+Math.exp(-(bias+p.beta*(Ue-Uf))));
+      share=clip(share,0.01,0.97);
+    }
+    prevFundDemand=fundDemand;prevExtrapDemand=extrapDemand;
+    /* update leveraged position: holdings ride price; new buying adds
+       debt at current LTV, selling repays debt first */
+    H*=1+r;
+    var flow=share*extrapDemand*3; /* net purchases,示意單位 */
+    if(flow>0){H+=flow;D+=flow*ltv;}
+    else{var sell=Math.min(H,-flow);H-=sell;D=Math.max(0,D-sell);}
+    if(forced>0){var fs=H*Math.min(0.5,forced);H-=fs;D=Math.max(0,D-fs);}
+    D*=1+rate*0.1; /* interest accrues partly onto balance */
+    if(H<0)H=0;if(D<0)D=0;
+    P*=1+r;returns.push(r);
+    F*=1+p.growth+p.fundNoise*gauss();
+    if(P<1)P=1;if(F<1)F=1;
+  }
+  return{series:series,stats:bubbleStats(series),forcedPeriods:forcedPeriods,params:p};
+}
+function bubbleStats(series){
+  var maxRatio=0,peakT=0,maxShare=0,i;
+  for(i=0;i<series.length;i++){
+    if(series[i].ratio>maxRatio){maxRatio=series[i].ratio;peakT=i;}
+    if(series[i].share>maxShare)maxShare=series[i].share;
+  }
+  var peakP=series[peakT].P,minAfter=peakP;
+  for(i=peakT;i<series.length;i++)if(series[i].P<minAfter)minAfter=series[i].P;
+  var drawdown=peakP>0?1-minAfter/peakP:0;
+  return{maxRatio:maxRatio,peakT:peakT,peakP:peakP,drawdown:drawdown,
+    endRatio:series[series.length-1].ratio,maxShare:maxShare,
+    bubble:maxRatio>1.5,crash:maxRatio>1.3&&drawdown>0.30};
+}
+function monteCarlo(p,runs,seed){
+  runs=runs||100;seed=seed===undefined?1000:seed;
+  var ratios=[],dds=[],bubbles=0,crashes=0;
+  for(var i=0;i<runs;i++){
+    var st=simulate(p,seed+i*7919).stats;
+    ratios.push(st.maxRatio);dds.push(st.drawdown);
+    if(st.bubble)bubbles++;if(st.crash)crashes++;
+  }
+  ratios.sort(function(a,b){return a-b;});dds.sort(function(a,b){return a-b;});
+  function med(a){return a[Math.floor(a.length/2)];}
+  return{runs:runs,bubbleProb:bubbles/runs,crashProb:crashes/runs,
+    medianMaxRatio:med(ratios),medianDrawdown:med(dds),
+    p90MaxRatio:ratios[Math.floor(0.9*ratios.length)]};
+}
+window.__app={mulberry32:mulberry32,DEFAULTS:DEFAULTS,simulate:simulate,
+  bubbleStats:bubbleStats,monteCarlo:monteCarlo,
+  leverageMultiplier:leverageMultiplier};
+
+/* ---------- UI ---------- */
+function $(id){return document.getElementById(id);}
+function ctxOf(id){try{var c=$(id);return c&&c.getContext?c.getContext('2d'):null;}catch(e){return null;}}
+function pct(x,d){return (x*100).toFixed(d===undefined?0:d)+'%';}
+function readParams(){
+  return{share0:+$('inShare').value/100,momentum:+$('inMomentum').value/100,
+    ltv:+$('inLTV').value/100,rate:+$('inRate').value/10000,
+    growth:+$('inGrowth').value/10000,periods:+$('inPeriods').value,
+    switching:$('inSwitching').checked};
+}
+function refreshLabels(){
+  var p=readParams();
+  $('vShare').textContent=pct(p.share0);
+  $('vMomentum').textContent=p.momentum.toFixed(1)+'×';
+  $('vLTV').textContent=pct(p.ltv);
+  $('vRate').textContent=pct(p.rate,2)+'/期';
+  $('vGrowth').textContent=pct(p.growth,2)+'/期';
+  $('vPeriods').textContent=p.periods+' 期';
+}
+function drawLines(id,series,defs){
+  var ctx=ctxOf(id);if(!ctx)return;
+  var c=$(id),W=c.width,H=c.height,padL=52,padR=52,padT=14,padB=30;
+  ctx.clearRect(0,0,W,H);
+  var T=series[series.length-1].t;
+  defs.forEach(function(def){
+    var vals=series.map(function(r){return r[def.key];});
+    var lo=def.lo!==undefined?def.lo:Math.min.apply(null,vals);
+    var hi=def.hi!==undefined?def.hi:Math.max.apply(null,vals);
+    if(hi-lo<1e-9){hi+=0.5;lo-=0.5;}
+    def._lo=lo;def._hi=hi;
+  });
+  ctx.strokeStyle='#453723';ctx.fillStyle='#c2b096';ctx.font='12px system-ui';
+  for(var i=0;i<=4;i++){var y=H-padB-(H-padT-padB)*i/4;
+    ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(W-padR,y);ctx.stroke();
+    var d0=defs[0];ctx.fillText((d0._lo+(d0._hi-d0._lo)*i/4).toFixed(d0.dec||0),8,y+4);
+    if(defs.length>2){var d2=defs[2];
+      ctx.fillText((d2._lo+(d2._hi-d2._lo)*i/4).toFixed(d2.dec||2),W-padR+8,y+4);}}
+  for(var t=0;t<=T;t+=Math.max(1,Math.round(T/6)))
+    ctx.fillText(t,padL+(W-padL-padR)*t/T-6,H-10);
+  defs.forEach(function(def){
+    ctx.strokeStyle=def.color;ctx.lineWidth=2.2;ctx.beginPath();
+    series.forEach(function(r,i){
+      var x=padL+(W-padL-padR)*r.t/T;
+      var y=H-padB-(H-padT-padB)*(r[def.key]-def._lo)/(def._hi-def._lo);
+      y=Math.max(padT,Math.min(H-padB,y));
+      if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+    ctx.stroke();ctx.lineWidth=1;
+  });
+}
+var lastSim=null;
+function showSim(sim,label){
+  lastSim=sim;var s=sim.series,st=sim.stats;
+  drawLines('chart',s,[{key:'P',color:'#ffb454'},{key:'F',color:'#8fd05f'}]);
+  drawLines('chart2',s,[{key:'share',color:'#ff6b7a',lo:0,hi:1,dec:2},
+    {key:'debt',color:'#6db3ff',lo:0,dec:2},
+    {key:'ratio',color:'#ffb454',lo:0.5,dec:2}]);
+  $('stPeak').textContent=st.maxRatio.toFixed(2)+'×';
+  $('stDD').textContent=pct(st.drawdown);
+  $('stEnd').textContent=st.endRatio.toFixed(2)+'×';
+  $('stShare').textContent=pct(st.maxShare);
+  $('stForced').textContent=sim.forcedPeriods;
+  var msg;
+  if(st.crash)msg='💥 <b>泡沫與崩盤</b>：P/F 衝到 '+st.maxRatio.toFixed(2)+'×（第 '+st.peakT+' 期），之後房價最大跌幅 '+pct(st.drawdown)+'。追漲與槓桿把價格推離基本面，賣壓又把跌勢放大。';
+  else if(st.bubble)msg='🎈 <b>形成泡沫但未崩盤</b>：P/F 最高 '+st.maxRatio.toFixed(2)+'×，期末仍在 '+st.endRatio.toFixed(2)+'×——泡沫可以撐很久，這正是它難預測的原因。';
+  else if(st.maxRatio>1.2)msg='📈 <b>溫和偏離</b>：P/F 最高 '+st.maxRatio.toFixed(2)+'×，基本面派的錨定力量大致壓住了投機需求。';
+  else msg='⚓ <b>價格緊貼基本面</b>：P/F 最高僅 '+st.maxRatio.toFixed(2)+'×，沒有形成泡沫。';
+  $('outcome').innerHTML=(label?label+' ':'')+msg;
+}
+$('btnRun').addEventListener('click',function(){
+  showSim(simulate(readParams(),Date.now()%1000000000));
+});
+$('btnTighten').addEventListener('click',function(){
+  var p=readParams();p.tightenAt=Math.floor(p.periods/2);
+  showSim(simulate(p,Date.now()%1000000000),
+    '🏦 第 '+p.tightenAt+' 期起信用緊縮（LTV 上限降至 50%、利率升至每期 1.40%）。');
+});
+$('btnMC').addEventListener('click',function(){
+  var p=readParams();
+  var mc=monteCarlo(p,100,Date.now()%100000);
+  $('mcOut').innerHTML='跑了 '+mc.runs+' 次（不同隨機種子）：<br>'+
+    '泡沫機率（P/F 曾 &gt; 1.5×）：<b>'+pct(mc.bubbleProb)+'</b><br>'+
+    '崩盤機率（泡沫後跌幅 &gt; 30%）：<b>'+pct(mc.crashProb)+'</b><br>'+
+    'P/F 峰值中位數：'+mc.medianMaxRatio.toFixed(2)+'×（90 百分位 '+mc.p90MaxRatio.toFixed(2)+'×）<br>'+
+    '峰值後跌幅中位數：'+pct(mc.medianDrawdown)+'<br>'+
+    '<small>調整 LTV 或投機者占比後再跑一次，比較分布如何移動。</small>';
+});
+['inShare','inMomentum','inLTV','inRate','inGrowth','inPeriods','inSwitching']
+.forEach(function(id){$(id).addEventListener('input',refreshLabels);});
+refreshLabels();
+showSim(simulate(readParams(),42));
+})();
+</script>
+</body>
+</html>
