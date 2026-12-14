@@ -1,6 +1,6 @@
 # 房市泡沫模擬 Housing Bubble
 
-🔗 https://kavalan-whisky.github.io/housing-bubble/
+🔗 https://whiskyboss.github.io/housing-bubble/
 
 異質代理人房市模型：基本面派 vs 外推型投機者，槓桿與策略切換如何湧現泡沫與崩盤。
 
